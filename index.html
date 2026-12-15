@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chụp ảnh chấm công - HAMED</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: 'Segoe UI', Tahoma, sans-serif; margin: 0; padding: 16px; background: #f8f9fa; text-align: center; color: #2c3e50; }
+  h3 { margin: 4px 0 12px; }
+  video { width: 100%; max-width: 640px; border-radius: 10px; background: #000; transform: scaleX(-1); }
+  button { margin: 12px 6px; padding: 12px 22px; font-size: 16px; border: 0; border-radius: 8px; cursor: pointer; color: #fff; }
+  #snap { background: #3498db; }
+  #snap:disabled { background: #95a5a6; cursor: default; }
+  #close { background: #7f8c8d; }
+  #msg { margin-top: 8px; min-height: 1.2em; }
+  .error { color: #c0392b; }
+</style>
+</head>
+<body>
+<h3>📸 Chụp ảnh chấm công</h3>
+<video id="video" autoplay muted playsinline></video>
+<canvas id="canvas" style="display: none;"></canvas>
+<div>
+  <button id="snap" disabled>📸 Chụp ảnh</button>
+  <button id="close">Đóng</button>
+</div>
+<div id="msg">Đang kết nối với trang chấm công...</div>
+
+<script>
+  // Chỉ gửi ảnh về trang Apps Script (chạy trên *.googleusercontent.com)
+  const ALLOWED_PARENT = /^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/;
+
+  const video = document.getElementById('video');
+  const snap = document.getElementById('snap');
+  const msg = document.getElementById('msg');
+  let stream = null;
+  let parentOrigin = null;
+
+  function setMsg(text, isError) {
+    msg.textContent = text;
+    msg.className = isError ? 'error' : '';
+  }
+
+  function stopCamera() {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    stream = null;
+  }
+
+  function tryEnableSnap() {
+    snap.disabled = !(stream && parentOrigin);
+    if (stream && parentOrigin) setMsg('');
+  }
+
+  if (!window.opener) {
+    setMsg('Trang này phải được mở từ nút "Bật camera" của hệ thống chấm công.', true);
+  } else {
+    // Báo cho trang chính biết popup đã sẵn sàng (không chứa dữ liệu nhạy cảm)
+    window.opener.postMessage({ type: 'hamed-camera-ready' }, '*');
+  }
+
+  // Trang chính trả lời -> ghi nhận origin để chỉ gửi ảnh về đúng nơi
+  window.addEventListener('message', function (event) {
+    if (!ALLOWED_PARENT.test(event.origin)) return;
+    if (event.source !== window.opener) return;
+    if (event.data && event.data.type === 'hamed-camera-init') {
+      parentOrigin = event.origin;
+      tryEnableSnap();
+    }
+  });
+
+  navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' } })
+    .then(function (s) {
+      stream = s;
+      video.srcObject = s;
+      tryEnableSnap();
+    })
+    .catch(function (e) {
+      setMsg('Không thể bật camera: ' + e.name + ' - ' + e.message, true);
+    });
+
+  snap.onclick = function () {
+    if (!parentOrigin || !window.opener) {
+      setMsg('Mất kết nối với trang chấm công. Hãy đóng cửa sổ này và bấm "Bật camera" lại.', true);
+      return;
+    }
+    const canvas = document.getElementById('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext('2d').drawImage(video, 0, 0);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    window.opener.postMessage({ type: 'hamed-camera-photo', dataUrl: dataUrl }, parentOrigin);
+    stopCamera();
+    window.close();
+  };
+
+  document.getElementById('close').onclick = function () {
+    stopCamera();
+    window.close();
+  };
+  window.addEventListener('beforeunload', stopCamera);
+</script>
+</body>
+</html>
